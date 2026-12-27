@@ -1,0 +1,10 @@
+torch
+torchvision
+opencv-python
+face_recognition
+numpy
+pandas
+scikit-learn
+matplotlib
+seaborn
+tqdm

@@ -1,0 +1,46 @@
+# Python & environment
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# Datasets & media
+Dataset/
+deeeeep/
+DeepFakeDetection_Dataset/
+Face_only_data/
+FF_Face_only_data/
+Real_Face_only_data/
+*.mp4
+*.avi
+*.mov
+*.jpg
+*.jpeg
+
+# Model checkpoints (exceeds GitHub 100 MB limit - host via GitHub Releases)
+*.pt
+*.pth
+
+# Temporary outputs & old experiment folders
+output/
+output_2/
+qwert/
+qwerty/
+qwerty_output/
+train_1_result/
+train_2_result/
+2.png
+1.png
+
+# Superseded / scratch local scripts (kept locally, excluded from repo)
+d.py
+model_train.py
+model_train_2.py
+Predict.py
+Preprocessing.py
+preprocessing2.py
+json_to_csv.py
