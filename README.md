@@ -1,69 +1,112 @@
-# Deepfake Detection System(ResNeXt-50 + LSTM)
+# Deepfake Detection System (ResNeXt-50 + LSTM)
 
-A deep learning pipeline for detecting deepfake videos using spatial feature extraction with **ResNeXt-50 (32x4d)** and temporal sequence modeling with an **LSTM** network.
+![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-CUDA-ee4c2c?logo=pytorch&logoColor=white)
+![Architecture](https://img.shields.io/badge/Architecture-ResNeXt--50%20%2B%20LSTM-6f42c1)
+![License](https://img.shields.io/badge/License-MIT-green)
+
+An end-to-end deep learning pipeline for detecting manipulated (**FAKE**) vs. authentic (**REAL**) face videos by combining **spatial feature extraction** (`ResNeXt-50 32x4d`) with **temporal sequence modeling** (`LSTM`), complete with automated face-crop preprocessing and memory-efficient **FP16 (`autocast`)** GPU inference.
+
+---
+
+## Why Spatiotemporal Modeling?
+
+Single-frame CNN classifiers often miss subtle deepfake artifacts such as **temporal flickering, unnatural blinking, and frame-to-frame boundary jitter**. This project addresses both dimensions:
+1. **Spatial Backbone (`ResNeXt-50 32x4d`)**: Extracts a `2048`-dimensional visual representation from each `112 × 112` aligned face crop.
+2. **Temporal Head (`LSTM`)**: Processes frame sequences (`hidden_dim=2048`) to learn motion and consistency patterns across time before mean-pooling and classifying (`REAL` vs. `FAKE`).
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    A["Raw Video (.mp4)"] --> B["Face Detection & Crop<br/>(face_recognition / dlib)"]
+    B --> C["112×112 RGB Sequence<br/>(ImageNet Normalized)"]
+    C --> D["ResNeXt-50 (32×4d)<br/>Conv Backbone"]
+    D --> E["AdaptiveAvgPool2d(1)<br/>2048-d Frame Embeddings"]
+    E --> F["LSTM<br/>(2048 → 2048)"]
+    F --> G["Temporal Mean Pool<br/>+ Dropout(0.4) + Linear(2)"]
+    G --> H["Softmax Prediction<br/>REAL / FAKE + Confidence %"]
+```
+
+---
+
+## Key Engineering Highlights
+
+- **Multi-Source Dataset Curation**: Unified **2,681** face-cropped video clips across three sources (`FF_Face_only_data`: 1,989, `Face_only_data`: 606, `Real_Face_only_data`: 86) mapped through a single `all_data.csv` label index.
+- **Dynamic Batch Padding (`custom_collate_fn`)**: Handles variable-length video frame sequences cleanly inside `PyTorch DataLoader` (`model_train_3.py`) by zero-padding shorter sequences to the batch maximum.
+- **Memory-Optimized FP16 Inference (`Predict_2.py`)**: Uses `torch.cuda.amp.autocast()`, `.half()` precision, `torch.no_grad()`, and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` to run end-to-end face extraction and sequence inference within GPU VRAM limits.
+- **Reproducible Evaluation**: Automated per-epoch validation tracking, confusion matrix generation, and accuracy/loss curve plotting.
+
+---
+
+## Training Configuration & Results
+
+| Hyperparameter | Value |
+| :--- | :--- |
+| **Backbone** | `resnext50_32x4d` (ImageNet pretrained) |
+| **Sequence Model** | 1-layer LSTM (`latent_dim=2048`, `hidden_dim=2048`) |
+| **Input Resolution** | `112 × 112` RGB face crops |
+| **Sequence Length (Train)** | `10` frames/video (with dynamic batch padding) |
+| **Optimizer & LR** | `Adam` (`lr=1e-5`, `weight_decay=1e-5`) |
+| **Loss Function** | `CrossEntropyLoss` |
+| **Train / Val Split** | `80%` / `20%` (`20` epochs, `batch_size=4`) |
+
+### Observed Performance (20 Epochs)
+- **Training Accuracy**: Converges to **~98–99%**
+- **Validation Accuracy**: Reaches **~91–92%** on held-out videos
+
+| Training & Validation Accuracy | Validation Confusion Matrix |
+| :---: | :---: |
+| ![Training and Validation Accuracy](train_3_result/val_acc_3.png) | ![Confusion Matrix](train_3_result/conff_mat_3.png) |
+
+![Training Metrics Summary](train_3_result/Screenshot%202024-08-31%20054509.png)
+
+---
 
 ## Repository Structure
 
 ```text
-├── model_train_3.py        # Complete training & evaluation pipeline
-├── Predict_2.py            # End-to-end face extraction & inference script
-├── all_data.csv            # Video filename-to-label (REAL / FAKE) mapping
-├── requirements.txt        # Python dependencies
-├── train_3_result/         # Training/validation accuracy & confusion matrix plots
-│   ├── val_acc_3.png
-│   ├── conff_mat_3.png
-│   └── Screenshot 2024-08-31 054509.png
-└── .gitignore
+├── model_train_3.py        # Complete training, validation, and plotting pipeline
+├── Predict_2.py            # End-to-end face cropping + FP16 GPU inference
+├── all_data.csv            # Master filename-to-label (REAL / FAKE) dataset index
+├── requirements.txt        # Python package dependencies
+├── LICENSE                 # MIT License
+├── .gitignore              # Excludes raw datasets, temp outputs, and >100 MB weights
+└── train_3_result/         # Saved evaluation plots
+    ├── val_acc_3.png
+    ├── conff_mat_3.png
+    └── Screenshot 2024-08-31 054509.png
 ```
 
-## Model Architecture
+---
 
-- **Backbone (CNN):** Pretrained `resnext50_32x4d` (feature map + adaptive average pooling to 2048-dim embeddings per frame)
-- **Sequence Model:** 1-layer `LSTM` (`input_size=2048`, `hidden_size=2048`) with mean pooling across frames
-- **Classifier:** Dropout (`0.4`) + Linear layer (`2048 -> 2` classes: `FAKE = 0`, `REAL = 1`)
-- **Input:** `112 x 112` RGB cropped face frames
+## Quickstart
 
-## Setup
+### 1. Install Dependencies
+```bash
+pip install -r requirements.txt
+```
+*(Requires a CUDA-capable GPU for training and FP16 inference.)*
 
-1. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-   *(A CUDA-capable GPU is required for training and FP16 inference.)*
-
-2. **Prepare datasets (for training):**
-   Place your cropped face `.mp4` videos in:
-   - `FF_Face_only_data/`
-   - `Face_only_data/`
-   - `Real_Face_only_data/`
-
-   Ensure `all_data.csv` maps each video filename to `REAL` or `FAKE`.
-
-3. **Download trained weights (for inference):**
-   Model checkpoints (`checkpoint3.pt`, ~216 MB) exceed GitHub's 100 MB file limit. Place `checkpoint3.pt` at `train_3_result/checkpoint3.pt` (e.g. from Releases or external storage).
-
-## Usage
-
-### Train the Model
+### 2. Train from Scratch
+Place your face-cropped `.mp4` datasets in `FF_Face_only_data/`, `Face_only_data/`, and `Real_Face_only_data/`, then run:
 ```bash
 python model_train_3.py
 ```
-- Splits videos 80/20 into train and validation sets.
-- Trains for 20 epochs with `Adam` (`lr=1e-5`, `weight_decay=1e-5`) and `CrossEntropyLoss`.
-- Saves model weights to `checkpoint3.pt` and plots training/validation loss, accuracy, and confusion matrix.
+Outputs `checkpoint3.pt` along with accuracy, loss, and confusion matrix plots.
 
-### Run Inference on Videos
-Place input `.mp4` videos in `qwert/` and run:
+### 3. Run End-to-End Inference
+Place `checkpoint3.pt` (~216 MB, hosted separately due to GitHub's 100 MB file limit) at `train_3_result/checkpoint3.pt`, put test `.mp4` videos in `qwert/`, and run:
 ```bash
 python Predict_2.py
 ```
-- Extracts face crops from each frame using `face_recognition` and saves cropped videos to `output/`.
-- Runs FP16 (`autocast`) inference using `train_3_result/checkpoint3.pt` and prints `REAL` / `FAKE` predictions with confidence percentages.
+Crops faces into `output/` and prints `REAL` / `FAKE` predictions with confidence percentages.
 
-## Results
+---
 
-| Validation Accuracy | Confusion Matrix |
-| :---: | :---: |
-| ![Validation Accuracy](train_3_result/val_acc_3.png) | ![Confusion Matrix](train_3_result/conff_mat_3.png) |
-
-![Training Summary](train_3_result/Screenshot%202024-08-31%20054509.png)
+## Future Roadmap
+- Add `argparse` CLI flags for custom input video paths, checkpoint paths, and sequence lengths
+- Export trained model to **ONNX / TorchScript** for faster deployment
+- Build an interactive **Streamlit / FastAPI** web demo with Grad-CAM spatial explainability overlays
