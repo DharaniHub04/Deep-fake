@@ -1,4 +1,4 @@
-# Deepfake Video Detection (ResNeXt-50 + LSTM)
+# Deepfake Detection System(ResNeXt-50 + LSTM)
 
 A deep learning pipeline for detecting deepfake videos using spatial feature extraction with **ResNeXt-50 (32x4d)** and temporal sequence modeling with an **LSTM** network.
 
