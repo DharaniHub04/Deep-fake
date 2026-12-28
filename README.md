@@ -98,11 +98,15 @@ python model_train_3.py
 Outputs `checkpoint3.pt` along with accuracy, loss, and confusion matrix plots.
 
 ### 3. Run End-to-End Inference
-Place `checkpoint3.pt` (~216 MB, hosted separately due to GitHub's 100 MB file limit) at `train_3_result/checkpoint3.pt`, put test `.mp4` videos in `qwert/`, and run:
+Place `checkpoint3.pt` (~216 MB, hosted separately due to GitHub's 100 MB file limit) at `train_3_result/checkpoint3.pt`, then pass a video file, directory, or glob pattern:
 ```bash
+# Default (reads qwert/*.mp4)
 python Predict_2.py
+
+# Custom video or directory
+python Predict_2.py --input path/to/video.mp4 --output output --model train_3_result/checkpoint3.pt
 ```
-Crops faces into `output/` and prints `REAL` / `FAKE` predictions with confidence percentages.
+Crops faces into `output/` and prints `REAL` / `FAKE` predictions with confidence percentages (uses CUDA FP16 automatically when available, with CPU fallback).
 
 ---
 

@@ -81,12 +81,15 @@ video_files +=  glob.glob('Real_Face_only_data/*.mp4')
 random.shuffle(video_files)
 random.shuffle(video_files)
 frame_count = []
+valid_video_files = []
 for video_file in video_files:
   cap = cv2.VideoCapture(video_file)
-  if(int(cap.get(cv2.CAP_PROP_FRAME_COUNT))<100):
-    video_files.remove(video_file)
+  cnt = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+  if cnt < 100:
     continue
-  frame_count.append(int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+  valid_video_files.append(video_file)
+  frame_count.append(cnt)
+video_files = valid_video_files
 # print("frames are " , frame_count)
 print("Total no of video: " , len(frame_count))
 print('Average frame per video:',np.mean(frame_count))
@@ -107,7 +110,7 @@ class video_dataset(Dataset):
         first_frame = np.random.randint(0,a)
         temp_video = os.path.split(video_path)[-1]
         #print(temp_video)
-        label = self.labels.iloc[(labels.loc[labels["file"] == temp_video].index.values[0]),1]
+        label = self.labels.iloc[(self.labels.loc[self.labels["file"] == temp_video].index.values[0]),1]
         if(label == 'FAKE'):
           label = 0
         if(label == 'REAL'):

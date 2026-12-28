@@ -1,82 +1,37 @@
-import json
+import argparse
 import glob
-import numpy as np
-import cv2
 import os
+
+import cv2
 import face_recognition
+import numpy as np
 import torch
-import torchvision
-from torchvision import transforms
-from torch.utils.data import DataLoader, Dataset
-import matplotlib.pyplot as plt
 from torch import nn
-from torchvision import models
-from tqdm.autonotebook import tqdm
 from torch.cuda.amp import autocast
+from torchvision import models, transforms
+from tqdm.autonotebook import tqdm
 
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 
-print("Imported")
 
-# Preprocessing part
 def frame_extract(path):
     vidObj = cv2.VideoCapture(path)
     success = True
-    frame_count = 0
     while success:
         success, image = vidObj.read()
         if success:
-            frame_count += 1
-            print(f"Extracted frame {frame_count}")
             yield image
 
-def create_face_videos_and_predict(path_list, out_dir, model, transform):
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir)
 
-    results = []
-
-    for path in tqdm(path_list, desc="Processing videos"):
-        out_path = os.path.join(out_dir, os.path.basename(path))
-        print(f"Processing video: {path}")
-        
-        frames = []
-
-        out = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*'mp4v'), 30, (112, 112))
-        for idx, frame in enumerate(frame_extract(path)):
-            try:
-                print("Running face detection on individual frame...")
-                face_locations = face_recognition.face_locations(frame)  
-                print(f"Faces detected in frame {idx + 1}: {face_locations}")
-                
-                for face_location in face_locations:
-                    top, right, bottom, left = face_location
-                    cropped_face = frame[top:bottom, left:right]
-                    frames.append(transform(cv2.resize(cropped_face, (112, 112))))
-                    out.write(cv2.resize(cropped_face, (112, 112)))
+def resolve_video_paths(input_arg):
+    """Resolve a single video file, directory, or glob pattern into .mp4 paths."""
+    if os.path.isfile(input_arg):
+        return [input_arg]
+    if os.path.isdir(input_arg):
+        return sorted(glob.glob(os.path.join(input_arg, "*.mp4")))
+    return sorted(glob.glob(input_arg))
 
 
-                    # Predict for each face individually
-                    # prediction = predict(model, processed_face)
-                    # results.append((path, prediction))
-                    # print(f"Prediction for frame {idx + 1}: {prediction}")
-
-            except Exception as e:
-                print(f"Error during processing frame {idx + 1}: {e}")
-
-        out.release()
-        print(f"Finished processing video: {path}")
-
-        if len(frames) > 0:
-            frames = torch.stack(frames)
-            frames = frames.unsqueeze(0)
-            prediction = predict(model, frames)
-            results.append((path, prediction))
-            print(f"Prediction for {path}: {prediction}")
-
-    return results
-
-# Prediction part
 class Model(nn.Module):
     def __init__(self, num_classes, latent_dim=2048, lstm_layers=1, hidden_dim=2048, bidirectional=False):
         super(Model, self).__init__()
@@ -88,8 +43,6 @@ class Model(nn.Module):
         self.linear1 = nn.Linear(2048, num_classes)
         self.avgpool = nn.AdaptiveAvgPool2d(1)
 
-        print("\nModel initialized\n")
-
     def forward(self, x):
         batch_size, seq_length, c, h, w = x.shape
         x = x.view(batch_size * seq_length, c, h, w)
@@ -97,54 +50,106 @@ class Model(nn.Module):
         x = self.avgpool(fmap)
         x = x.view(batch_size, seq_length, 2048)
         x_lstm, _ = self.lstm(x, None)
-        return fmap, self.dp(self.linear1(x_lstm[:, -1, :]))
+        return fmap, self.dp(self.linear1(torch.mean(x_lstm, dim=1)))
+
 
 im_size = 112
 mean = [0.485, 0.456, 0.406]
 std = [0.229, 0.224, 0.225]
 sm = nn.Softmax(dim=1)
-inv_normalize = transforms.Normalize(mean=-1 * np.divide(mean, std), std=np.divide([1, 1, 1], std))
 
-def im_convert(tensor):
-    print("\nImage conversion started\n")
-    image = tensor.to("cpu").clone().detach()
-    image = image.squeeze()
-    image = inv_normalize(image)
-    image = image.numpy()
-    image = image.transpose(1, 2, 0)
-    image = image.clip(0, 1)
-    cv2.imwrite('./2.png', image * 255)
-    return image
 
-def predict(model, img):
-    img = img.to('cuda').half()  # Convert input to float16 and move to GPU
-    model = model.half()  # Ensure model is also in float16
+def predict(model, img, device):
+    img = img.to(device)
     with torch.no_grad():
-        with autocast():
-            fmap, logits = model(img)
-            logits = sm(logits)
-            _, prediction = torch.max(logits, 1)
-            confidence = logits[:, int(prediction.item())].item() * 100
-            print('Confidence of prediction:', confidence)
-            
-            return [int(prediction.item()), confidence]
+        if device.type == "cuda":
+            img = img.half()
+            model = model.half()
+            with autocast():
+                _, logits = model(img)
+        else:
+            _, logits = model(img)
 
-# Loading and predicting
-train_transforms = transforms.Compose([
-    transforms.ToPILImage(),
-    transforms.Resize((im_size, im_size)),
-    transforms.ToTensor(),
-    transforms.Normalize(mean, std)
-])
+        logits = sm(logits)
+        _, prediction = torch.max(logits, 1)
+        confidence = logits[:, int(prediction.item())].item() * 100
+        return [int(prediction.item()), confidence]
 
-path_to_videos = glob.glob('qwert/*.mp4')
-model = Model(2).cuda()
-path_to_model = 'train_3_result/checkpoint3.pt'
-model.load_state_dict(torch.load(path_to_model))
-model.eval()
 
-results = create_face_videos_and_predict(path_to_videos, "output", model, train_transforms)
+def create_face_videos_and_predict(path_list, out_dir, model, transform, device):
+    os.makedirs(out_dir, exist_ok=True)
+    results = []
 
-print("Prediction Results:")
-for path, (label, confidence) in results:
-    print(f"{path} - {'REAL' if label == 1 else 'FAKE'} with {confidence:.2f}% confidence")
+    for path in tqdm(path_list, desc="Processing videos"):
+        out_path = os.path.join(out_dir, os.path.basename(path))
+        frames = []
+
+        out = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), 30, (112, 112))
+        for idx, frame in enumerate(frame_extract(path)):
+            try:
+                face_locations = face_recognition.face_locations(frame)
+                for top, right, bottom, left in face_locations:
+                    cropped_face = frame[top:bottom, left:right]
+                    resized = cv2.resize(cropped_face, (112, 112))
+                    frames.append(transform(resized))
+                    out.write(resized)
+            except Exception as e:
+                print(f"Error during processing frame {idx + 1}: {e}")
+
+        out.release()
+
+        if frames:
+            frame_tensor = torch.stack(frames).unsqueeze(0)
+            prediction = predict(model, frame_tensor, device)
+            results.append((path, prediction))
+        else:
+            print(f"No faces detected in {path}")
+
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Deepfake Video Detection Inference")
+    parser.add_argument(
+        "--input",
+        default="qwert/*.mp4",
+        help="Input video file, directory, or glob pattern (default: qwert/*.mp4)",
+    )
+    parser.add_argument(
+        "--output",
+        default="output",
+        help="Directory for cropped face output videos (default: output)",
+    )
+    parser.add_argument(
+        "--model",
+        default="train_3_result/checkpoint3.pt",
+        help="Path to trained checkpoint (default: train_3_result/checkpoint3.pt)",
+    )
+    args = parser.parse_args()
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    train_transforms = transforms.Compose([
+        transforms.ToPILImage(),
+        transforms.Resize((im_size, im_size)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean, std),
+    ])
+
+    path_to_videos = resolve_video_paths(args.input)
+    if not path_to_videos:
+        print(f"No .mp4 videos found for input: {args.input}")
+        return
+
+    model = Model(2).to(device)
+    model.load_state_dict(torch.load(args.model, map_location=device))
+    model.eval()
+
+    results = create_face_videos_and_predict(path_to_videos, args.output, model, train_transforms, device)
+
+    print("\nPrediction Results:")
+    for path, (label, confidence) in results:
+        print(f"{path} - {'REAL' if label == 1 else 'FAKE'} with {confidence:.2f}% confidence")
+
+
+if __name__ == "__main__":
+    main()
