@@ -1,4 +1,4 @@
-# Deepfake Detection System (ResNeXt-50 + LSTM)
+# Deepfake Video Detection (ResNeXt-50 + LSTM)
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-CUDA-ee4c2c?logo=pytorch&logoColor=white)
