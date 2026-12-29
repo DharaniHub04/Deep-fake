@@ -68,8 +68,14 @@ flowchart LR
 ## Repository Structure
 
 ```text
-├── model_train_3.py        # Complete training, validation, and plotting pipeline
-├── Predict_2.py            # End-to-end face cropping + FP16 GPU inference
+├── models/
+│   └── deepfake_model.py   # Shared ResNeXt-50 + LSTM Model class
+├── datasets/
+│   └── video_dataset.py    # Dataset, custom_collate_fn, frame extraction & transforms
+├── utils/
+│   └── metrics.py          # AverageMeter, accuracy, confusion matrix & training plots
+├── model_train_3.py        # Training & validation entrypoint
+├── Predict_2.py            # End-to-end face cropping + FP16 GPU/CPU inference CLI
 ├── all_data.csv            # Master filename-to-label (REAL / FAKE) dataset index
 ├── requirements.txt        # Python package dependencies
 ├── LICENSE                 # MIT License

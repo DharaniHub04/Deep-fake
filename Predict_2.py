@@ -4,23 +4,16 @@ import os
 
 import cv2
 import face_recognition
-import numpy as np
 import torch
 from torch import nn
 from torch.cuda.amp import autocast
-from torchvision import models, transforms
 from tqdm.autonotebook import tqdm
 
+from datasets.video_dataset import build_transforms, frame_extract
+from models.deepfake_model import Model
+
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-
-
-def frame_extract(path):
-    vidObj = cv2.VideoCapture(path)
-    success = True
-    while success:
-        success, image = vidObj.read()
-        if success:
-            yield image
+sm = nn.Softmax(dim=1)
 
 
 def resolve_video_paths(input_arg):
@@ -30,33 +23,6 @@ def resolve_video_paths(input_arg):
     if os.path.isdir(input_arg):
         return sorted(glob.glob(os.path.join(input_arg, "*.mp4")))
     return sorted(glob.glob(input_arg))
-
-
-class Model(nn.Module):
-    def __init__(self, num_classes, latent_dim=2048, lstm_layers=1, hidden_dim=2048, bidirectional=False):
-        super(Model, self).__init__()
-        model = models.resnext50_32x4d(pretrained=True)
-        self.model = nn.Sequential(*list(model.children())[:-2])
-        self.lstm = nn.LSTM(latent_dim, hidden_dim, lstm_layers, bidirectional)
-        self.relu = nn.LeakyReLU()
-        self.dp = nn.Dropout(0.4)
-        self.linear1 = nn.Linear(2048, num_classes)
-        self.avgpool = nn.AdaptiveAvgPool2d(1)
-
-    def forward(self, x):
-        batch_size, seq_length, c, h, w = x.shape
-        x = x.view(batch_size * seq_length, c, h, w)
-        fmap = self.model(x)
-        x = self.avgpool(fmap)
-        x = x.view(batch_size, seq_length, 2048)
-        x_lstm, _ = self.lstm(x, None)
-        return fmap, self.dp(self.linear1(torch.mean(x_lstm, dim=1)))
-
-
-im_size = 112
-mean = [0.485, 0.456, 0.406]
-std = [0.229, 0.224, 0.225]
-sm = nn.Softmax(dim=1)
 
 
 def predict(model, img, device):
@@ -128,12 +94,7 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    train_transforms = transforms.Compose([
-        transforms.ToPILImage(),
-        transforms.Resize((im_size, im_size)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean, std),
-    ])
+    train_transforms = build_transforms()
 
     path_to_videos = resolve_video_paths(args.input)
     if not path_to_videos:
